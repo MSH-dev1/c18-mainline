@@ -28,6 +28,11 @@ jobs:
       - name: Make scripts executable
         run: chmod +x docker/run.sh buildkit/build.sh
 
+      - name: Set up QEMU (run the armhf dropbearkey inside the build)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm,armhf
+
       - name: Build kernel image (in container)
         env:
           KERNEL_TAG: ${{ github.event.inputs.kernel_tag || 'v7.3.1' }}
