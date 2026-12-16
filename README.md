@@ -5,10 +5,12 @@ This repo is a **fork/adaptation of [`denizkoekden/gtelwifi-mainline`]**
 the **DEXP C18** (Unisoc **SC7731E**, board `sp7731e_1h10`). The two SoCs are the
 same "sharkle/SC8830" family, so most of the reference bring-up applies.
 
-> Current state: this is the **reference build pipeline, wired for CI**.
-> The kernel builds from the upstream patches; the **C18 board device tree is
-> not added yet** (next step). First goal — prove the pipeline end-to-end, then
-> add `sp7731e_1h10` DTS + config and iterate on real hardware.
+> Current state: the pipeline builds the **first real C18 image**. The tree now
+> carries `dts/sc7731e.dtsi` + `dts/sp7731e-1h10.dts`, a `pike2` machine
+> descriptor and a Pike2 USB-PHY bring-up, and `mkimage.py` grew a `c18` mode
+> that emits an **Android boot image header v2 with the DTB embedded** (the
+> stock `dtb` partition is empty). First boot set: UART1 console + DWC2 USB
+> gadget. eMMC, display, touch and WiFi come next.
 
 ## Build (no Linux/WSL needed — GitHub Actions)
 
@@ -19,11 +21,11 @@ only need to `git push`.
    (it is baked into the rescue initramfs; login is key-only).
 2. Create a GitHub repo and push this tree.
 3. Actions → `build-mainline-image` → *Run workflow*.
-4. Download the `c18-mainline-bootimg` artifact (`gtelwifi-mainline.img`).
+4. Download the `c18-mainline-bootimg` artifact (`c18-mainline.img`).
 
-The image is an **Android v0 boot image + SPRD `dt.img`** and contains a rescue
-initramfs: status screen, USB network `10.55.0.1`, SSH, and a serial shell over
-USB — the bring-up infra we need.
+The image is an **Android v2 boot image with the C18 DTB embedded** and contains
+a rescue initramfs: status screen, USB network `10.55.0.1`, SSH, and a serial
+shell over USB — the bring-up infra we need.
 
 ### Local build (if you ever get a Linux box)
 
@@ -57,14 +59,14 @@ We have a full read-only backup of the C18 (`../backup/dump/`). Keep it.
 
 ## Roadmap: SC7730 → SC7731E
 
-1. **Smoke build** (this repo as-is) → image artifact. Validates toolchain/CI.
-2. **Add C18 board DT**: `arch/arm/boot/dts/unisoc/sp7731e-1h10.dts` (+ `.dtsi`).
-   Sources already staged in `../backup/wcn/src/arch/arm/boot/dts/` and
-   `../backup/stock/c18_boot.dts` + `c18_dtbo.dts` (real device DTS).
-   Match `sprd,sc-id = "sp7731e 1h10 1000"`.
-3. **Adapt config** (`buildkit/gtelwifi.config` → `c18.config`): keep
-   `ARCH_SPRD`, same PMIC family (**C18 has SC2720**, reference uses SC2723),
-   eMMC `sdhci-sc7730`, dwc2 USB, PWM backlight, DISPC, i2c.
+1. **Smoke build** (done) → SC7730 image artifact, validates toolchain/CI.
+2. **Add C18 board DT** (done, first cut): `dts/sp7731e-1h10.dts` +
+   `dts/sc7731e.dtsi` (SoC: PSCI, GIC, SC8830 INTC, gate clocks, UART1, DWC2).
+   Sources: `../backup/stock/sp7731e_1h10.dts` (real device DT),
+   `../backup/wcn/src/arch/arm/boot/dts/pike2.dtsi` (vendor SC7731E).
+3. **Adapt config** (in progress): `buildkit/gtelwifi.config` + `CONFIG_ARM_PSCI`;
+   C18 has **SC2720 PMIC** (reference: SC2723). eMMC `sdhci-sc7730`, dwc2 USB,
+   PWM backlight, DISPC, i2c still to be enabled for the C18.
 4. **Bring-up order**: UART console → PMIC/clock → eMMC + initramfs →
    USB gadget (net/ssh) → **touch (FT5436 / GSLx680, i2c‑2)** → display (DISPC)
    → audio/GPU(lima)/sensors.

@@ -44,7 +44,9 @@ jobs:
               https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git /src/linux
             cd /src/linux
             git -c user.name=build -c user.email=build@localhost am /work/patches/*.patch
-            env O=/src/kout /work/buildkit/build.sh /src/linux
+            env O=/src/kout BOARD=sp7731e-1h10 FORMAT=c18 OUT=c18-mainline.img \
+              KCMDLINE='console=ttyS1,115200n8 earlycon=sprd_serial,0x70100000,115200n8 loglevel=7 panic=10' \
+              /work/buildkit/build.sh /src/linux
           "
 
       - name: Collect artifacts

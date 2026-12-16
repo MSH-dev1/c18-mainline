@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Spreadtrum SC7731E ("pike2") SoC: 4x Cortex-A7, Mali-400 MP.
+ *
+ * Only what is needed for the first mainline boot is described here:
+ * the CPUs through PSCI, GIC, the SC8830 interrupt wake-up gates, the
+ * AP AHB/AP APB gate clocks, GPIO, UART0/1, I2C0-2, PWM and the
+ * Synopsys DWC2 OTG core. Everything else is left to the bootloader
+ * for now.
+ *
+ * The addresses come from the vendor pike2 device tree
+ * (arch/arm/boot/dts/pike2.dtsi in the ZTE P731F21 kernel) and from
+ * the vendor clock driver (drivers/clk/sprd/sc7731e-clk.c), which
+ * documents every block base:
+ *
+ *   ap-ahb     0x20e00000     aon-apb    0x402e0000
+ *   ap-clk     0x21500000     aon-clk    0x402d0000
+ *   mm-clk     0x60e00000     ap-apb     0x71300000
+ *
+ * Note that AP AHB is at 0x20e00000 on this SoC, while the SC7730
+ * reference has it at 0x20d00000.
+ */
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	/*
+	 * Every SPI goes through the SC8830 INTC wake-up gates in front
+	 * of the GIC (see the intc node): without them an idle CPU only
+	 * notices its interrupts at the next timer tick.
+	 */
+	interrupt-parent = <&intc>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x0>;
+			enable-method = "psci";
+		};
+
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x1>;
+			enable-method = "psci";
+		};
+
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x2>;
+			enable-method = "psci";
+		};
+
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x3>;
+			enable-method = "psci";
+		};
+	};
+
+	/*
+	 * The stock device tree uses method = <0x736d6300> ("smc"); the
+	 * bootloader is unlocked, but PSCI still goes through the monitor.
+	 */
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	/*
+	 * The Cortex-A7 architected timers count the SoC system counter.
+	 * Android 11 on this board brings up TF-A, which runs that counter
+	 * for its own timers, so no mach-sprd setup call is needed here
+	 * (unlike the SC7730 reference, which starts the CoreSight TS1 by
+	 * hand). clock-frequency overrides CNTFRQ, so the driver works even
+	 * if the register reads as zero.
+	 */
+	timer {
+		compatible = "arm,armv7-timer";
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>;
+		clock-frequency = <26000000>;
+	};
+
+	ext_26m: clock-26m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <26000000>;
+		clock-output-names = "ext-26m";
+	};
+
+	ext_32k: clock-32k {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+		clock-output-names = "ext-32k";
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		gic: interrupt-controller@12001000 {
+			compatible = "arm,cortex-a7-gic";
+			#interrupt-cells = <3>;
+			interrupt-controller;
+			interrupt-parent = <&gic>;
+			reg = <0x12001000 0x1000>,
+			      <0x12002000 0x2000>;
+		};
+
+		/*
+		 * Wake-up gates in front of the GIC: an idle CPU only wakes
+		 * for interrupts enabled here. Same layout as the SC7730.
+		 */
+		intc: interrupt-controller@71400000 {
+			compatible = "sprd,sc8830-intc";
+			#interrupt-cells = <3>;
+			interrupt-controller;
+			interrupt-parent = <&gic>;
+			reg = <0x71400000 0x1000>, <0x71500000 0x1000>,
+			      <0x71600000 0x1000>, <0x71700000 0x1000>,
+			      <0x71300000 0x4>;		/* AP APB clock gates */
+		};
+
+		/*
+		 * AP AHB enable bits as gate clocks. OTG is bit 4, DMA bit
+		 * 5, SDIO0 bit 8, eMMC bit 11 (vendor sc7731e-clk.c).
+		 */
+		ap_ahb_gates: clock-controller@20e00000 {
+			compatible = "sprd,sc7730-gates";
+			reg = <0x20e00000 0x4>;
+			clocks = <&ext_26m>;
+			#clock-cells = <1>;
+		};
+
+		/* AP APB enable bits: I2C0-2 bits 8-10, UART0/1 bits 13/14 */
+		ap_apb_gates: clock-controller@71300000 {
+			compatible = "sprd,sc7730-gates";
+			reg = <0x71300000 0x4>;
+			clocks = <&ext_26m>;
+			#clock-cells = <1>;
+		};
+
+		/* Same register layout as the SC9860 "d-gpio" block */
+		gpio: gpio@40280000 {
+			compatible = "sprd,sc9860-gpio";
+			reg = <0x40280000 0x1000>;
+			interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			status = "disabled";
+		};
+
+		uart0: serial@70000000 {
+			compatible = "sprd,sc9836-uart";
+			reg = <0x70000000 0x100>;
+			interrupts = <GIC_SPI 2 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb_gates 13>, <&ext_26m>;
+			clock-names = "enable", "uart";
+			status = "disabled";
+		};
+
+		/* UART1 is the bootloader console (earlycon 0x70100000) */
+		uart1: serial@70100000 {
+			compatible = "sprd,sc9836-uart";
+			reg = <0x70100000 0x100>;
+			interrupts = <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb_gates 14>, <&ext_26m>;
+			clock-names = "enable", "uart";
+			status = "disabled";
+		};
+
+		i2c0: i2c@70500000 {
+			compatible = "sprd,sc8830-i2c";
+			reg = <0x70500000 0x1000>, <0x71300000 0x8>;
+			reg-names = "i2c", "ap-apb";
+			sprd,ap-apb-bit = <8>;
+			interrupts = <GIC_SPI 11 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ext_26m>;
+			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c1: i2c@70600000 {
+			compatible = "sprd,sc8830-i2c";
+			reg = <0x70600000 0x1000>, <0x71300000 0x8>;
+			reg-names = "i2c", "ap-apb";
+			sprd,ap-apb-bit = <9>;
+			interrupts = <GIC_SPI 12 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ext_26m>;
+			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c2: i2c@70700000 {
+			compatible = "sprd,sc8830-i2c";
+			reg = <0x70700000 0x1000>, <0x71300000 0x8>;
+			reg-names = "i2c", "ap-apb";
+			sprd,ap-apb-bit = <10>;
+			interrupts = <GIC_SPI 13 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ext_26m>;
+			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/* Always-on PWM, four channels (AON APB EB0 bits 4..7) */
+		pwm: pwm@40260000 {
+			compatible = "sprd,sc8830-pwm";
+			reg = <0x40260000 0x80>, <0x402e0000 0x4>,
+			      <0x402d0038 0x10>;
+			reg-names = "pwm", "aon-apb", "clk-sel";
+			clocks = <&ext_26m>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		/*
+		 * Synopsys DWC OTG. The vendor calls it "sprd,pike2-musb",
+		 * but the core is the same DWC2 as on the SC7730 and the
+		 * generic dwc2 driver runs it. The PHY is powered up by
+		 * mach-sprd/usb-phy-pike2.c before this probes. FIFO sizes
+		 * in 32-bit words, fitted into the 3598-word SPRAM.
+		 */
+		usb: usb@20200000 {
+			compatible = "snps,dwc2";
+			reg = <0x20200000 0x2000>;
+			interrupts = <GIC_SPI 55 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_ahb_gates 4>;
+			clock-names = "otg";
+			dr_mode = "peripheral";
+			usb-role-switch;
+			role-switch-default-mode = "peripheral";
+			g-rx-fifo-size = <0x320>;
+			g-np-tx-fifo-size = <0x10>;
+			g-tx-fifo-size = <0x40 0x40 0x100 0x100 0x100 0x100 0x100
+					  0x80 0x80 0x80 0x80 0x80 0x80 0x80 0x100>;
+			status = "disabled";
+		};
+	};
+};

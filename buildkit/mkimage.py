@@ -12,6 +12,12 @@ Format (from the LineageOS device tree, device/samsung/gtelwifi):
 
 We do not know the hardware revision of the user's board, so the same
 mainline DTB is emitted once per known revision with its own sc-id.
+
+The DEXP C18 (Unisoc SC7731E, Android 11) uses a different format
+(--format c18): an Android boot image header v2 whose DTB section
+carries the device tree directly (the stock dtb partition is empty),
+with the stock addresses: kernel 0x8000, ramdisk 0x05400000, tags 0,
+dtb 0x1f00000. No SPRD dt.img is produced.
 """
 import argparse
 import gzip
@@ -114,19 +120,77 @@ def build_bootimg(kernel, ramdisk, dt, cmdline=b""):
     return img
 
 
+# DEXP C18: boot image header v2, DTB embedded, stock load addresses
+C18_KERNEL_OFFSET = 0x00008000
+C18_RAMDISK_OFFSET = 0x05400000
+C18_TAGS_OFFSET = 0x00000000
+C18_DTB_OFFSET = 0x01f00000
+C18_HEADER_SIZE = 1660
+
+
+def build_bootimg_v2(kernel, ramdisk, dtb, cmdline=b""):
+    """Android boot image header v2 (v0 + recovery_dtbo + dtb fields)."""
+    sha = hashlib.sha1()
+    # second and recovery_dtbo are empty, but are part of the hash
+    for blob in (kernel, ramdisk, b"", b"", dtb):
+        sha.update(blob)
+        sha.update(struct.pack("<I", len(blob)))
+    ident = sha.digest() + b"\0" * 12
+
+    hdr_v0 = struct.pack(
+        "<8s10I16s512s32s1024s",
+        b"ANDROID!",
+        len(kernel), C18_KERNEL_OFFSET,
+        len(ramdisk), C18_RAMDISK_OFFSET,
+        0, 0,                          # second
+        C18_TAGS_OFFSET,
+        PAGE,
+        2,                             # header_version
+        0,                             # os_version
+        BOARD, cmdline[:511], ident, b"")
+    assert len(hdr_v0) == 1632, len(hdr_v0)
+
+    hdr_v1v2 = (struct.pack("<I", 0) +            # recovery_dtbo_size
+                struct.pack("<Q", 0) +            # recovery_dtbo_offset
+                struct.pack("<I", C18_HEADER_SIZE) +
+                struct.pack("<I", len(dtb)) +     # dtb_size
+                struct.pack("<Q", C18_DTB_OFFSET))
+
+    hdr = hdr_v0 + hdr_v1v2
+    assert len(hdr) == C18_HEADER_SIZE, len(hdr)
+
+    img = hdr + b"\0" * pad_align(len(hdr))
+    for blob in (kernel, ramdisk, dtb):
+        img += blob + b"\0" * pad_align(len(blob))
+    return img
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--zimage", required=True)
     ap.add_argument("--dtb", required=True)
+    ap.add_argument("--format", choices=["gtelwifi", "c18"], default="gtelwifi")
+    ap.add_argument("--cmdline", default="")
     ap.add_argument("-o", "--out", required=True)
     a = ap.parse_args()
+
+    kernel = open(a.zimage, "rb").read()
+    if a.format == "c18":
+        dtb = open(a.dtb, "rb").read()
+        img = build_bootimg_v2(kernel, tiny_ramdisk(), dtb,
+                              a.cmdline.encode())
+        with open(a.out, "wb") as f:
+            f.write(img)
+        print(f"{a.out}: {len(img)} bytes, header v2, "
+              f"DTB {len(dtb)} bytes embedded at {C18_DTB_OFFSET:#x}")
+        return
 
     with tempfile.TemporaryDirectory() as tmp:
         dtbs = [(r, dtb_for_rev(a.dtb, r, tmp)) for r in BOARD_REVS]
     dt = build_dtimg(dtbs)
     # No SEANDROIDENFORCE trailer: stock carries an RSA signature block
     # instead, and the unsigned TWRP image that sboot boots carries nothing.
-    img = build_bootimg(open(a.zimage, "rb").read(), tiny_ramdisk(), dt)
+    img = build_bootimg(kernel, tiny_ramdisk(), dt)
     with open(a.out, "wb") as f:
         f.write(img)
     with open(os.path.splitext(a.out)[0] + "-dt.img", "wb") as f:

@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * DEXP C18 tablet, board "sp7731e_1h10", Spreadtrum SC7731E.
+ *
+ * The device tree and model strings match the stock one
+ * (backup/stock/sp7731e_1h10.dts), so the unlocked bootloader accepts
+ * the image as the board it was built for.
+ *
+ * First bring-up set: UART1 console and the USB gadget. The rescue
+ * initramfs built into the kernel brings up a CDC-ACM shell and
+ * CDC-NCM network on the DWC2 port, which is the way in when the UART
+ * pads are not exposed.
+ *
+ * Display (1024x600 lcd6202 over 3-lane DSI), touch (FT5436 on I2C2),
+ * eMMC and WiFi (Marlin2 over SIPC) are added in later steps: their
+ * memory-mapped clock trees differ from the SC7730 reference and are
+ * brought up one at a time.
+ */
+
+/dts-v1/;
+
+#include "sc7731e.dtsi"
+
+/ {
+	model = "Spreadtrum Pike2 SC7731e Board";
+	compatible = "sprd,sp7731e-1h10", "sprd,sc7731e";
+
+	/*
+	 * Board id the Spreadtrum bootloader knows this tablet by, from
+	 * the stock device tree: 0x1e33 = SC7731E, revision 1.
+	 */
+	sprd,sc-id = <0x1e33 0x1 0x20000>;
+
+	aliases {
+		serial0 = &uart0;
+		serial1 = &uart1;
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c2 = &i2c2;
+	};
+
+	chosen {
+		/* The bootloader may replace this with its own command line */
+		bootargs = "earlycon=sprd_serial,0x70100000,115200n8 console=ttyS1,115200n8 loglevel=7 panic=10";
+	};
+
+	/* The bootloader patches in the real size; the stock DT says 1 GiB */
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x80000000 0x40000000>;
+	};
+
+	/*
+	 * Carve-outs from the stock device tree. Nothing uses them yet,
+	 * but the bootloader and TF-A leave their state there, and the
+	 * kernel must not hand that memory to the page allocator.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		sipc-mem@87800000 {
+			reg = <0x87800000 0x200000>;
+			no-map;
+		};
+
+		wcn-mem@88000000 {
+			reg = <0x88000000 0x300000>;
+			no-map;
+		};
+
+		gnss-mem@88300000 {
+			reg = <0x88300000 0x15a800>;
+			no-map;
+		};
+
+		cp-modem@89600000 {
+			reg = <0x89600000 0x2300000>;
+			no-map;
+		};
+
+		sml-mem@94000000 {
+			reg = <0x94000000 0x20000>;
+			no-map;
+		};
+
+		tos-mem@94020000 {
+			reg = <0x94020000 0x2e0000>;
+			no-map;
+		};
+	};
+};
+
+&uart1 {
+	status = "okay";
+};
+
+&usb {
+	status = "okay";
+};

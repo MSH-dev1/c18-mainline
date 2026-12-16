@@ -8,11 +8,24 @@
 # LLVM=1 builds the kernel with clang/lld; EXTRA_CONFIG= adds a fragment
 # (e.g. buildkit/cfi.config, which needs clang).
 set -e
-K=$1; HERE=$(cd "$(dirname "$0")" && pwd); O=${O:-$HERE/kout}
+K=$1; HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/.." && pwd)
+O=${O:-$HERE/kout}
 BUSYBOX=${BUSYBOX:-/bin/busybox}
 MAKE="make -C $K ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=$O ${LLVM:+LLVM=$LLVM}"
 
 [ -n "$OVERLAY" ] && cp -a "$OVERLAY"/. "$K"/
+
+# Board additions for the DEXP C18 (SC7731E): our own device tree and the
+# pike2 machine / USB PHY glue. BOARD=<dts basename> switches it on.
+if [ -n "$BOARD" ]; then
+	cp "$ROOT"/dts/*.dts "$ROOT"/dts/*.dtsi "$K/arch/arm/boot/dts/unisoc/"
+	echo "dtb-\$(CONFIG_ARCH_SPRD) += $BOARD.dtb" \
+		>> "$K/arch/arm/boot/dts/unisoc/Makefile"
+	cp "$ROOT"/mach-sprd/pike2.c "$ROOT"/mach-sprd/usb-phy-pike2.c \
+		"$K/arch/arm/mach-sprd/"
+	printf 'obj-y += pike2.o\nobj-$(CONFIG_SPRD_USB_BRINGUP) += usb-phy-pike2.o\n' \
+		>> "$K/arch/arm/mach-sprd/Makefile"
+fi
 
 # rescue initramfs: SSH logins with your public key only, host key made once
 if [ ! -s "$HERE/ssh/authorized_keys" ]; then
@@ -49,5 +62,9 @@ grep -E '^CONFIG_[A-Z0-9_]+=' "$HERE/config.local" |
 done
 $MAKE -j"$(nproc)" zImage dtbs
 # DTB=sc7730-samsung-gtelwifi-modem.dtb OUT=gtelwifi-modem.img for the modem test image
-python3 "$HERE/mkimage.py" --zimage "$O/arch/arm/boot/zImage" \
-  --dtb "$O/arch/arm/boot/dts/unisoc/${DTB:-sc7730-samsung-gtelwifi.dtb}" -o "$HERE/${OUT:-gtelwifi-mainline.img}"
+# BOARD=sp7731e-1h10 with FORMAT=c18 packages the DEXP C18 header v2 image
+python3 "$HERE/mkimage.py" --format "${FORMAT:-gtelwifi}" \
+  --cmdline "${KCMDLINE:-}" \
+  --zimage "$O/arch/arm/boot/zImage" \
+  --dtb "$O/arch/arm/boot/dts/unisoc/${DTB:-${BOARD:-sc7730-samsung-gtelwifi}}.dtb" \
+  -o "$HERE/${OUT:-gtelwifi-mainline.img}"
