@@ -51,7 +51,8 @@ jobs:
 
       - name: Collect artifacts
         run: |
-          ls -l buildkit/*.img buildkit/kout/arch/arm/boot/zImage 2>/dev/null || true
+          ls -l buildkit/*.img buildkit/kout/arch/arm/boot/zImage \
+            buildkit/kout/arch/arm/boot/Image 2>/dev/null || true
 
       - name: Upload boot image
         uses: actions/upload-artifact@v4
@@ -60,6 +61,7 @@ jobs:
           path: |
             buildkit/*.img
             buildkit/kout/arch/arm/boot/zImage
+            buildkit/kout/arch/arm/boot/Image
             buildkit/kout/arch/arm/boot/dts/**/*.dtb
           if-no-files-found: warn
           retention-days: 30

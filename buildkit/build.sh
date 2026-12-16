@@ -60,11 +60,14 @@ grep -E '^CONFIG_[A-Z0-9_]+=' "$HERE/config.local" |
 	grep -v '=n$' | while IFS= read -r want; do
 	grep -qxF "$want" "$O/.config" || { echo "config: $want did not stick" >&2; exit 1; }
 done
-$MAKE -j"$(nproc)" zImage dtbs
+# zImage for the SC7730 gtelwifi (sboot decompresses it) and the raw ARM
+# Image for the C18 (its LK loads the uncompressed kernel, as in stock).
+$MAKE -j"$(nproc)" zImage Image dtbs
 # DTB=sc7730-samsung-gtelwifi-modem.dtb OUT=gtelwifi-modem.img for the modem test image
 # BOARD=sp7731e-1h10 with FORMAT=c18 packages the DEXP C18 header v2 image
 python3 "$HERE/mkimage.py" --format "${FORMAT:-gtelwifi}" \
   --cmdline "${KCMDLINE:-}" \
   --zimage "$O/arch/arm/boot/zImage" \
+  --image "$O/arch/arm/boot/Image" \
   --dtb "$O/arch/arm/boot/dts/unisoc/${DTB:-${BOARD:-sc7730-samsung-gtelwifi}}.dtb" \
   -o "$HERE/${OUT:-gtelwifi-mainline.img}"

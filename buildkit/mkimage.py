@@ -14,10 +14,13 @@ We do not know the hardware revision of the user's board, so the same
 mainline DTB is emitted once per known revision with its own sc-id.
 
 The DEXP C18 (Unisoc SC7731E, Android 11) uses a different format
-(--format c18): an Android boot image header v2 whose DTB section
-carries the device tree directly (the stock dtb partition is empty),
-with the stock addresses: kernel 0x8000, ramdisk 0x05400000, tags 0,
-dtb 0x1f00000. No SPRD dt.img is produced.
+(--format c18): an Android boot image header v2 whose DTB section is an
+Android "dt_table" (big-endian, magic 0xd7b7ab1e) wrapping one FDT - the
+same container the stock boot_a and the dtbo partition use (the stock
+dtb partition is empty), with the stock addresses: kernel 0x8000,
+ramdisk 0x05400000, tags 0, dtb 0x1f00000. The kernel payload is the raw
+uncompressed ARM "Image" (the stock image carries no zImage magic at
+offset 0x24). No SPRD dt.img is produced.
 """
 import argparse
 import gzip
@@ -127,6 +130,28 @@ C18_TAGS_OFFSET = 0x00000000
 C18_DTB_OFFSET = 0x01f00000
 C18_HEADER_SIZE = 1660
 
+# Android/LK "dt_table" container, as found in the stock C18 boot_a dtb
+# section and the dtbo partition: a 32-byte big-endian header followed by
+# 32-byte big-endian entries, then the FDTs.
+DT_TABLE_MAGIC = 0xD7B7AB1E
+DT_TABLE_HEADER_SIZE = 0x20
+DT_TABLE_ENTRY_SIZE = 0x20
+DT_TABLE_PAGE_SIZE = 0x800
+
+
+def wrap_dt_table(fdt, fdt_id=0, fdt_rev=0):
+    """Wrap a raw FDT (dtb) in the Android dt_table the C18 bootloader wants."""
+    entries_off = DT_TABLE_HEADER_SIZE
+    dt_offset = DT_TABLE_HEADER_SIZE + DT_TABLE_ENTRY_SIZE
+    total = dt_offset + len(fdt)
+    hdr = struct.pack(
+        ">8I",
+        DT_TABLE_MAGIC, total, DT_TABLE_HEADER_SIZE, DT_TABLE_ENTRY_SIZE,
+        1, entries_off, DT_TABLE_PAGE_SIZE, 0)
+    entry = struct.pack(
+        ">8I", len(fdt), dt_offset, fdt_id, fdt_rev, 0, 0, 0, 0)
+    return hdr + entry + fdt
+
 
 def build_bootimg_v2(kernel, ramdisk, dtb, cmdline=b""):
     """Android boot image header v2 (v0 + recovery_dtbo + dtb fields)."""
@@ -167,23 +192,32 @@ def build_bootimg_v2(kernel, ramdisk, dtb, cmdline=b""):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--zimage", required=True)
+    ap.add_argument("--zimage", help="compressed kernel (gtelwifi)")
+    ap.add_argument("--image", help="raw ARM Image kernel (c18)")
     ap.add_argument("--dtb", required=True)
     ap.add_argument("--format", choices=["gtelwifi", "c18"], default="gtelwifi")
     ap.add_argument("--cmdline", default="")
     ap.add_argument("-o", "--out", required=True)
     a = ap.parse_args()
 
-    kernel = open(a.zimage, "rb").read()
     if a.format == "c18":
-        dtb = open(a.dtb, "rb").read()
+        if not a.image:
+            ap.error("--format c18 needs --image (the raw ARM Image)")
+        kernel = open(a.image, "rb").read()
+        fdt = open(a.dtb, "rb").read()
+        dtb = wrap_dt_table(fdt)
         img = build_bootimg_v2(kernel, tiny_ramdisk(), dtb,
                               a.cmdline.encode())
         with open(a.out, "wb") as f:
             f.write(img)
-        print(f"{a.out}: {len(img)} bytes, header v2, "
-              f"DTB {len(dtb)} bytes embedded at {C18_DTB_OFFSET:#x}")
+        print(f"{a.out}: {len(img)} bytes, header v2, raw Image "
+              f"{len(kernel)} bytes, dt_table {len(dtb)} bytes "
+              f"(FDT {len(fdt)}) at {C18_DTB_OFFSET:#x}")
         return
+
+    if not a.zimage:
+        ap.error("--format gtelwifi needs --zimage")
+    kernel = open(a.zimage, "rb").read()
 
     with tempfile.TemporaryDirectory() as tmp:
         dtbs = [(r, dtb_for_rev(a.dtb, r, tmp)) for r in BOARD_REVS]
