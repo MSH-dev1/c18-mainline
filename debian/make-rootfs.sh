@@ -121,9 +121,10 @@ PKGS="
 	file-roller ark
 "
 # shellcheck disable=SC2086
-chroot "$ROOT" sh -c "export DEBIAN_FRONTEND=noninteractive; \
-	apt-get update; apt-get install -y --no-install-recommends $PKGS; \
-	apt-get clean"
+# collapse the multi-line list to one line (newlines would split the sh -c command)
+PKGS=$(echo $PKGS)
+chroot "$ROOT" env DEBIAN_FRONTEND=noninteractive \
+	sh -c "apt-get update && apt-get install -y --no-install-recommends $PKGS && apt-get clean"
 
 echo "==> overlay files"
 cp -a "$HERE/overlay/." "$ROOT/"
