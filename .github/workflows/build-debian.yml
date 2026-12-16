@@ -44,6 +44,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             debootstrap qemu-user-static e2fsprogs tar gzip
+          # make sure binfmt_misc has the arm handler (runners run systemd)
+          sudo systemctl restart systemd-binfmt || true
+          ls /proc/sys/fs/binfmt_misc/ || true
 
       - name: Build rootfs
         env:
@@ -52,7 +55,7 @@ jobs:
           OUT: ${{ github.workspace }}/debian/c18-debian-rootfs.img
         run: |
           set -eux
-          sudo -E debian/make-rootfs.sh
+          sudo -E bash debian/make-rootfs.sh
           ls -l debian/c18-debian-rootfs.img debian/c18-debian-rootfs.tar.gz
           gzip -1 debian/c18-debian-rootfs.img
 

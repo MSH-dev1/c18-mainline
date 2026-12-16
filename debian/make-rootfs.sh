@@ -54,14 +54,17 @@ debootstrap --arch="$ARCH" --variant=minbase --foreign \
 	"$DISTRO" "$ROOT" "$MIRROR"
 
 # qemu-user-static lets the second stage run inside an otherwise foreign rootfs.
-if [ -e /usr/bin/qemu-arm-static ]; then
-	cp -a /usr/bin/qemu-arm-static "$ROOT/usr/bin/"
-elif command -v qemu-arm-static >/dev/null; then
-	cp -a "$(command -v qemu-arm-static)" "$ROOT/usr/bin/"
-else
+QEMU=
+for c in /usr/bin/qemu-arm-static /usr/libexec/qemu-binfmt/arm-binfmt-P \
+	 /usr/lib/qemu/qemu-arm-static "$(command -v qemu-arm-static 2>/dev/null)"; do
+	[ -n "$c" ] && [ -x "$c" ] && QEMU=$c && break
+done
+if [ -z "$QEMU" ]; then
 	echo "qemu-arm-static not found (apt install qemu-user-static)" >&2
 	exit 1
 fi
+cp -a "$QEMU" "$ROOT/usr/bin/qemu-arm-static"
+echo "==> qemu: $QEMU"
 
 # The second stage and package postinst scripts expect /proc, /sys and /dev;
 # bind the host's in, and always unmount again (even on failure).

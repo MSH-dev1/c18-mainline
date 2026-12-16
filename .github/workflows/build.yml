@@ -16,6 +16,13 @@ on:
         required: false
   push:
     branches: [ main ]
+    paths:
+      - "buildkit/**"
+      - "dts/**"
+      - "patches/**"
+      - "mach-sprd/**"
+      - "docker/**"
+      - ".github/workflows/build.yml"
 
 jobs:
   build:
