@@ -194,6 +194,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--zimage", help="compressed kernel (gtelwifi)")
     ap.add_argument("--image", help="raw ARM Image kernel (c18)")
+    ap.add_argument("--ramdisk", help="ramdisk (cpio/gzip) for --format c18; "
+                                      "default is the tiny empty cpio trailer")
     ap.add_argument("--dtb", required=True)
     ap.add_argument("--format", choices=["gtelwifi", "c18"], default="gtelwifi")
     ap.add_argument("--cmdline", default="")
@@ -206,13 +208,14 @@ def main():
         kernel = open(a.image, "rb").read()
         fdt = open(a.dtb, "rb").read()
         dtb = wrap_dt_table(fdt)
-        img = build_bootimg_v2(kernel, tiny_ramdisk(), dtb,
+        ramdisk = open(a.ramdisk, "rb").read() if a.ramdisk else tiny_ramdisk()
+        img = build_bootimg_v2(kernel, ramdisk, dtb,
                               a.cmdline.encode())
         with open(a.out, "wb") as f:
             f.write(img)
         print(f"{a.out}: {len(img)} bytes, header v2, raw Image "
-              f"{len(kernel)} bytes, dt_table {len(dtb)} bytes "
-              f"(FDT {len(fdt)}) at {C18_DTB_OFFSET:#x}")
+              f"{len(kernel)} bytes, ramdisk {len(ramdisk)} bytes, "
+              f"dt_table {len(dtb)} bytes (FDT {len(fdt)}) at {C18_DTB_OFFSET:#x}")
         return
 
     if not a.zimage:

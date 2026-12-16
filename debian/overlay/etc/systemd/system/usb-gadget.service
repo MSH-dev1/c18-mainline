@@ -1,0 +1,14 @@
+[Unit]
+Description=USB gadget (ACM serial shell + NCM network) on the OTG port
+After=systemd-modules-load.service
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/usb-gadget.sh up
+ExecStop=/usr/local/sbin/usb-gadget.sh down
+
+[Install]
+WantedBy=multi-user.target

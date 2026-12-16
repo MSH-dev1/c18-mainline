@@ -13,6 +13,8 @@
 # keep these byte-exact
 *.img  binary
 *.dtb  binary
+*.dtb0 binary
+*.kernel binary
 *.gz   binary
 *.xz   binary
 *.png  binary

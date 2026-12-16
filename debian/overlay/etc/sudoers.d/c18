@@ -1,0 +1,3 @@
+# Allow the desktop user to reboot, power off and use the network tools
+# without a password prompt on this single-user tablet.
+c18 ALL=(ALL) NOPASSWD: /sbin/reboot, /sbin/poweroff, /sbin/shutdown, /usr/bin/nmcli, /usr/sbin/rfkill

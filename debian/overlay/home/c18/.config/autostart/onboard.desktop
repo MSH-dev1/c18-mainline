@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Onboard
+Comment=On-screen keyboard for the touch screen
+Exec=onboard
+Icon=onboard
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

@@ -1,0 +1,10 @@
+# /etc/fstab for the DEXP C18 Debian rootfs.
+#
+# The root is mounted by the initramfs (rootfs on userdata / SD) and is not
+# listed here. The microSD card is mounted when present.
+#
+# <file system>        <mount>   <type>  <options>            <dump> <pass>
+LABEL=c18rootfs        /         ext4    errors=remount-ro    0      1
+tmpfs                  /tmp      tmpfs   nosuid,nodev,size=64m 0    0
+# microSD (uncomment / adjust the device if it is not the first SD host):
+# /dev/mmcblk1p1       /media/sd vfat    defaults,noatime,uid=1000,gid=1000 0 0

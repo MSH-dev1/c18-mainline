@@ -10,6 +10,17 @@ buildkit/initramfs.local
 # generated rescue-initramfs keys
 buildkit/ssh/dropbear_ed25519_host_key
 
+# local copy of the stock boot_a payload (kernel + DTB); the Windows builder
+# c18/mkvendor.py reads it from backup/dump/ instead, so it is not tracked
+stock/
+
+# debian/ build output
+debian/*.img
+debian/*.cpio.gz
+debian/*.local
+debian/.stage/
+debian/c18-debian-rootfs.tar.gz
+
 # editor/OS
 .DS_Store
 *.swp
