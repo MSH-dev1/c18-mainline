@@ -84,7 +84,7 @@ We have a full read-only backup of the C18 (`../backup/dump/`). Keep it.
 | Touch | zinitix | **FocalTech FT5436 / GSLx680** (i2c‑2) |
 | Boot img | KERNEL partition (16 MiB) | `boot_a` (64 MiB), separate `dtbo` |
 | RAM | 1.5 GB | **2 GB** |
-| Display | DSI panel | DSI generic 800×1280 (ILI9881C / BOE) |
+| Display | DSI panel | DSI 3-lane **1024×600**, panel `lcd6202` |
 
 ## License
 
