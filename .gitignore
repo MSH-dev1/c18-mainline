@@ -1,0 +1,15 @@
+# build output
+buildkit/kout/
+buildkit/*.img
+buildkit/fbstatus
+buildkit/rngseed
+buildkit/rebootcmd
+buildkit/config.local
+buildkit/initramfs.local
+
+# generated rescue-initramfs keys
+buildkit/ssh/dropbear_ed25519_host_key
+
+# editor/OS
+.DS_Store
+*.swp

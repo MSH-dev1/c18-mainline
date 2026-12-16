@@ -1,0 +1,58 @@
+name: build-mainline-image
+
+# Cross-builds the mainline kernel + rescue boot image for the DEXP C18
+# (Unisoc SC7731E), based on the gtelwifi-mainline reference (SC7730).
+#
+# The build happens inside the project's own Docker image (same as upstream),
+# so no Linux/WSL is needed on the developer machine: push and download the
+# artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_tag:
+        description: "Linux stable tag to build against"
+        default: "v7.3.1"
+        required: false
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Make scripts executable
+        run: chmod +x docker/run.sh buildkit/build.sh
+
+      - name: Build kernel image (in container)
+        env:
+          KERNEL_TAG: ${{ github.event.inputs.kernel_tag || 'v7.3.1' }}
+        run: |
+          set -eux
+          docker/run.sh sh -c "
+            set -eux
+            git clone --depth 1 -b ${KERNEL_TAG} \
+              https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git /src/linux
+            cd /src/linux
+            git -c user.name=build -c user.email=build@localhost am /work/patches/*.patch
+            env O=/src/kout /work/buildkit/build.sh /src/linux
+          "
+
+      - name: Collect artifacts
+        run: |
+          ls -l buildkit/*.img buildkit/kout/arch/arm/boot/zImage 2>/dev/null || true
+
+      - name: Upload boot image
+        uses: actions/upload-artifact@v4
+        with:
+          name: c18-mainline-bootimg
+          path: |
+            buildkit/*.img
+            buildkit/kout/arch/arm/boot/zImage
+            buildkit/kout/arch/arm/boot/dts/**/*.dtb
+          if-no-files-found: warn
+          retention-days: 30

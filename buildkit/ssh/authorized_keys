@@ -1,0 +1,1 @@
+# replace with your SSH public key (ed25519). CI uses this for the rescue SSH login.
