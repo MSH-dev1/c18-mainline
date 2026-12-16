@@ -1,1 +1,1 @@
-# replace with your SSH public key (ed25519). CI uses this for the rescue SSH login.
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICrpeejmFEXsZ/YzmD3KHG29TGSotx2xk5ix9HFN8YdO DESKTOP-1V9CNFR smart-home
