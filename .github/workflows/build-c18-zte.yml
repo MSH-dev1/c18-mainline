@@ -87,7 +87,10 @@ jobs:
                    DEVTMPFS USB_GADGET USB_CONFIGFS USB_CONFIGFS_SERIAL \
                    USB_CONFIGFS_RNDIS USB_CONFIGFS_ACM USB_MUSB_SPRD \
                    PSTORE_RAM IKCONFIG_PROC TOUCHSCREEN_ADAPTIVE \
-                   TOUCHSCREEN_ADAPTIVE_VENDOR_FOCALTECH; do
+                   TOUCHSCREEN_ADAPTIVE_VENDOR_FOCALTECH \
+                   POWER_VENDOR_COMMON VENDOR_POWER_VOTER CHGING_WITH_VOTER \
+                   VENDOR_ZTE_MISC VENDOR_CONFIG_COMMON_HELPER \
+                   VENDOR_CHARGER_POLICY_SERVICE; do
             if grep -q "^CONFIG_$s=y" out/.config; then echo "  ok   CONFIG_$s"; else echo "  MISS CONFIG_$s"; miss=1; fi
           done
           for s in MODULES MODVERSIONS LOCALVERSION SPRD_SC7731E_CLK PINCTRL_SPRD_PIKE2; do

@@ -52,3 +52,23 @@ CONFIG_IKCONFIG_PROC=y
 #     disable it explicitly. (KALLSYMS stays on; KALLSYMS_ALL stays off, as in
 #     the shipping C18 kernel.)
 # CONFIG_KSU is not set
+
+# --- ZTE vendor power/charging block. REQUIRED, not optional: the ZTE tree
+#     rewrote drivers/power/supply/charger-manager.c (a core driver that the C18
+#     config builds) with unguarded calls to vote()/get_client_vote()/
+#     charger_policy_get_status()/zte_misc_register_callback(), and security/
+#     selinux calls request_privilege_state(). Those symbols live in the ZTE
+#     vendor power drivers, which the shipping C18 config predates, so vmlinux
+#     otherwise fails to link with "undefined symbol: vote /
+#     request_privilege_state". The values below are exactly the ZTE tree's own
+#     known-good set (zte_p731f21_bakasu_defconfig).
+CONFIG_POWER_VENDOR_COMMON=y
+CONFIG_VENDOR_ZTE_MISC=y
+CONFIG_VENDOR_POWER_VOTER=y
+CONFIG_CHGING_WITH_VOTER=y
+CONFIG_VENDOR_BATTERY_CAPACITY_LEARNING=y
+CONFIG_VENDOR_CHARGE_ARBITRATE_SERVICE=y
+CONFIG_VENDOR_CHARGER_POLICY_SERVICE=y
+CONFIG_VENDOR_CONFIG_COMMON_HELPER=y
+# CONFIG_VENDOR_CPU_RATE_CTRL is not set
+# CONFIG_VENDOR_SQC_CHARGER is not set
