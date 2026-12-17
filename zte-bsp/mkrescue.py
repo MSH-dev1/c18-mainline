@@ -158,6 +158,8 @@ def main():
     ap.add_argument("--authorized-keys", dest="authorized_keys",
                     help="SSH authorized_keys file (optional)")
     ap.add_argument("--cmdline", default="console=ttyS1,115200n8 loglevel=7 printk.time=1")
+    ap.add_argument("--ramdisk-out", dest="ramdisk_out",
+                    help="also write the gzipped initramfs (cpio.gz) to this path")
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-avb", action="store_true")
     a = ap.parse_args()
@@ -201,6 +203,10 @@ def main():
     cpio = os.path.join(tmp, "initramfs.cpio.gz")
     n = build_cpio(local, cpio)
     print("cpio: %d bytes raw -> %d gz" % (n, os.path.getsize(cpio)))
+    if a.ramdisk_out:
+        with open(cpio, "rb") as src, open(a.ramdisk_out, "wb") as dst:
+            dst.write(src.read())
+        print("initramfs written to", a.ramdisk_out, os.path.getsize(a.ramdisk_out))
 
     kernel = open(a.image, "rb").read()
     dtb = patch_bootargs(open(a.dtb, "rb").read())

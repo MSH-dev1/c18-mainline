@@ -174,12 +174,14 @@ jobs:
           retention-days: 30
 
       - name: SSH authorized_keys for rescue
+        env:
+          SSH_AUTHORIZED_KEY: ${{ github.event.inputs.ssh_authorized_key }}
         run: |
           set -eu
           mkdir -p artifacts
-          key="${{ github.event.inputs.ssh_authorized_key }}"
-          if [ -n "$key" ]; then
-            printf '%s\n' "$key" > artifacts/authorized_keys
+          if [ -n "${SSH_AUTHORIZED_KEY:-}" ]; then
+            echo "::add-mask::$SSH_AUTHORIZED_KEY"
+            printf '%s\n' "$SSH_AUTHORIZED_KEY" > artifacts/authorized_keys
             echo "using the authorized key provided to the workflow (private key stays with the operator)"
           else
             : > artifacts/authorized_keys
@@ -205,15 +207,26 @@ jobs:
             --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx \
             --disable-loginfunc --disable-pututline --disable-pututxline \
             --enable-static \
-            CFLAGS="-Os" LDFLAGS="-static"
+            CFLAGS="-Os -march=armv7-a" LDFLAGS="-static"
           make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           cp dropbear "$GITHUB_WORKSPACE/artifacts/dropbear"
           cp dropbearkey "$GITHUB_WORKSPACE/artifacts/dropbearkey"
+          echo "=== dropbear binary checks ==="
           file "$GITHUB_WORKSPACE/artifacts/dropbear"
-          arm-linux-gnueabi-readelf -l "$GITHUB_WORKSPACE/artifacts/dropbear" | grep -i interp && \
-            { echo "ERROR: dropbear is dynamically linked (PT_INTERP present)"; exit 1; } || \
-            echo "ok: no PT_INTERP (static)"
+          arm-linux-gnueabi-readelf -h "$GITHUB_WORKSPACE/artifacts/dropbear" | grep -E 'Class:|Data:|Machine:|Flags:'
+          arm-linux-gnueabi-readelf -A "$GITHUB_WORKSPACE/artifacts/dropbear" | grep -iE 'Tag_CPU_arch|Tag_CPU_name|Tag_ABI_VFP' || true
+          if arm-linux-gnueabi-readelf -l "$GITHUB_WORKSPACE/artifacts/dropbear" | grep -qi interp; then
+            echo "ERROR: dropbear is dynamically linked (PT_INTERP present)"; exit 1
+          fi
+          if arm-linux-gnueabi-readelf -d "$GITHUB_WORKSPACE/artifacts/dropbear" 2>/dev/null | grep -qi needed; then
+            echo "ERROR: dropbear has dynamic dependencies (NEEDED)"; exit 1
+          fi
+          arm-linux-gnueabi-readelf -h "$GITHUB_WORKSPACE/artifacts/dropbear" | grep -q 'Class:.*ELF32' || \
+            { echo "ERROR: not ELF32"; exit 1; }
+          arm-linux-gnueabi-readelf -h "$GITHUB_WORKSPACE/artifacts/dropbear" | grep -q 'Machine:.*ARM' || \
+            { echo "ERROR: not ARM"; exit 1; }
+          echo "ok: static ELF32 ARM, no PT_INTERP, no NEEDED"
 
       - name: Build rescue initramfs + boot image
         run: |
@@ -230,6 +243,7 @@ jobs:
             --dropbear artifacts/dropbear \
             --dropbearkey artifacts/dropbearkey \
             --authorized-keys artifacts/authorized_keys \
+            --ramdisk-out artifacts/c18-zte-rescue-initramfs.cpio.gz \
             --out artifacts/c18-zte-rescue.img
           cp zte-bsp/stock-c18-boot_a.dtb0 artifacts/stock-c18-boot_a.dtb0
 
@@ -244,7 +258,8 @@ jobs:
           ( grep -qE '^CONFIG_KSU=(y|m)' artifacts/kernel.config && echo "ERROR: KSU enabled" || echo "ok: KSU disabled/absent" ) | tee -a artifacts/checks.txt
           echo "kernel.release: $(cat artifacts/kernel.release)" | tee -a artifacts/checks.txt
           echo "utsrelease   : $(cat artifacts/utsrelease.h)" | tee -a artifacts/checks.txt
-          ( cd artifacts && sha256sum Image zImage vmlinux c18-zte-rescue.img kernel.config \
+          ( cd artifacts && sha256sum Image zImage vmlinux c18-zte-rescue.img \
+              c18-zte-rescue-initramfs.cpio.gz kernel.config \
               Module.symvers kernel.release build.log modules.list \
               dropbear dropbearkey authorized_keys stock-c18-boot_a.dtb0 \
               > SHA256SUMS.txt && cat SHA256SUMS.txt )
