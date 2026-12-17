@@ -62,6 +62,11 @@ CONFIG_IKCONFIG_PROC=y
 #     otherwise fails to link with "undefined symbol: vote /
 #     request_privilege_state". The values below are exactly the ZTE tree's own
 #     known-good set (zte_p731f21_bakasu_defconfig).
+#     VENDOR_COMMON_COMPILE=y is the Makefile gate that actually enters
+#     drivers/vendor/common/ (drivers/Makefile: obj-$(CONFIG_VENDOR_COMMON_COMPILE)
+#     += vendor/common/). Without it vmlinux linked with the same undefined
+#     symbols even though POWER_VENDOR_COMMON=y, because no vendor object was built.
+CONFIG_VENDOR_COMMON_COMPILE=y
 CONFIG_POWER_VENDOR_COMMON=y
 CONFIG_VENDOR_ZTE_MISC=y
 CONFIG_VENDOR_POWER_VOTER=y
