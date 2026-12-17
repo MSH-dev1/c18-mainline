@@ -64,21 +64,24 @@ jobs:
           export ARCH=arm SUBARCH=arm
           export PATH="$HOME/clang/bin:$PATH"
           cd kernel
-          cp ../zte-bsp/c18-zte.config .config
-          make olddefconfig
+          mkdir -p out
+          cp ../zte-bsp/c18-zte.config out/.config
+          make O=out olddefconfig
           echo "==== verifying C18 subsystems survived olddefconfig ===="
           miss=0
-          for s in ARCH_SPRD ARM_LPAE SPRD_WATCHDOG SPRD_SIPC SPRD_SIPC_SWCNBLK \
-                   WCN_SIPC MMC_SPRD_SDHCR10 DRM_SPRD DRM_SPRD_GSP SERIAL_SPRD \
-                   SERIAL_SPRD_CONSOLE VT VT_CONSOLE DEVTMPFS USB_GADGET \
-                   USB_CONFIGFS USB_CONFIGFS_SERIAL USB_CONFIGFS_RNDIS \
-                   USB_MUSB_SPRD PSTORE_RAM IKCONFIG_PROC; do
-            if grep -q "^CONFIG_$s=y" .config; then echo "  ok   CONFIG_$s"; else echo "  MISS CONFIG_$s"; miss=1; fi
+          for s in ARCH_SPRD HIGHMEM SPRD_WATCHDOG SPRD_7SRESET SPRD_SIPC \
+                   SPRD_SIPC_SWCNBLK WCN_SIPC MMC_SPRD_SDHCR10 DRM_SPRD \
+                   DRM_SPRD_GSP SERIAL_SPRD SERIAL_SPRD_CONSOLE VT VT_CONSOLE \
+                   DEVTMPFS USB_GADGET USB_CONFIGFS USB_CONFIGFS_SERIAL \
+                   USB_CONFIGFS_RNDIS USB_CONFIGFS_ACM USB_MUSB_SPRD \
+                   PSTORE_RAM IKCONFIG_PROC TOUCHSCREEN_ADAPTIVE \
+                   TOUCHSCREEN_ADAPTIVE_VENDOR_FOCALTECH; do
+            if grep -q "^CONFIG_$s=y" out/.config; then echo "  ok   CONFIG_$s"; else echo "  MISS CONFIG_$s"; miss=1; fi
           done
-          for s in MODULES MODVERSIONS LOCALVERSION ARCH_SPRD SPRD_SC7731E_CLK PINCTRL_SPRD_PIKE2; do
-            grep -E "^CONFIG_$s[= ]" .config | sed 's/^/  /' || true
+          for s in MODULES MODVERSIONS LOCALVERSION SPRD_SC7731E_CLK PINCTRL_SPRD_PIKE2; do
+            grep -E "^CONFIG_$s[= ]" out/.config | sed 's/^/  /' || true
           done
-          cp .config ../zte-bsp/out.config
+          cp out/.config ../zte-bsp/out.config
           test "$miss" = "0"
 
       - name: Build Image + zImage + modules
