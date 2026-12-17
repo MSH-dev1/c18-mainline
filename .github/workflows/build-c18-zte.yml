@@ -81,6 +81,13 @@ jobs:
           for s in MODULES MODVERSIONS LOCALVERSION SPRD_SC7731E_CLK PINCTRL_SPRD_PIKE2; do
             grep -E "^CONFIG_$s[= ]" out/.config | sed 's/^/  /' || true
           done
+          # KernelSU must stay disabled (its Kconfig defaults to y and its build
+          # gate needs KALLSYMS_ALL / BakaSU selinux patches we do not carry).
+          if grep -qE "^CONFIG_KSU=(y|m)" out/.config; then
+            echo "  ERROR CONFIG_KSU is enabled"; miss=1
+          else
+            echo "  ok   CONFIG_KSU disabled"
+          fi
           cp out/.config ../zte-bsp/out.config
           test "$miss" = "0"
 

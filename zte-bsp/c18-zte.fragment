@@ -42,3 +42,13 @@ CONFIG_USB_CONFIGFS_ECM=y
 # --- misc: larger ring buffer for a full boot log; /proc/config.gz in rescue.
 CONFIG_LOG_BUF_SHIFT=19
 CONFIG_IKCONFIG_PROC=y
+
+# --- KernelSU / BakaSU: the ZTE tree vendors KernelSU under drivers/kernelsu
+#     and its Kconfig declares `config KSU ... default y`, so `olddefconfig`
+#     silently turns it ON even though the shipping C18 kernel never had it.
+#     Its build gate (KernelSU/kernel/tools/static_export_check.mk) then aborts
+#     the build unless KALLSYMS_ALL is on or selinuxfs.c is manually patched for
+#     BakaSU. Root-on-Android is out of scope for this rescue kernel, so we
+#     disable it explicitly. (KALLSYMS stays on; KALLSYMS_ALL stays off, as in
+#     the shipping C18 kernel.)
+# CONFIG_KSU is not set
