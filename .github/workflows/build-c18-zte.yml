@@ -149,6 +149,11 @@ jobs:
           echo "--- vermagic ---"; cat artifacts/vermagic.txt
           echo "--- modules ---"; cat artifacts/modules.list
           ls -lh artifacts
+          ( cd artifacts && sha256sum Image zImage vmlinux kernel.config \
+              Module.symvers kernel.release build.log modules.list \
+              > SHA256SUMS.early.txt )
+          echo "=== SHA256SUMS.early.txt (printed here so it is verifiable from the log even if the artifact blob is unreachable) ==="
+          cat artifacts/SHA256SUMS.early.txt
 
       - name: Upload kernel artifacts (early)
         uses: actions/upload-artifact@v4
@@ -165,11 +170,12 @@ jobs:
             artifacts/modules.list
             artifacts/vermagic.txt
             artifacts/utsrelease.h
+            artifacts/SHA256SUMS.early.txt
           retention-days: 30
 
       - name: SSH authorized_keys for rescue
         run: |
-          set -eux
+          set -eu
           mkdir -p artifacts
           key="${{ github.event.inputs.ssh_authorized_key }}"
           if [ -n "$key" ]; then
@@ -191,6 +197,9 @@ jobs:
             "https://github.com/mkj/dropbear/archive/refs/tags/DROPBEAR_2022.83.tar.gz"
           tar -xzf /tmp/dropbear.tar.gz -C /tmp
           cd /tmp/dropbear-DROPBEAR_2022.83
+          # Key-only server: no crypt()/password auth (dropbear is run with -s).
+          # Must exist before ./configure so LOCALOPTIONS_H_EXISTS is defined.
+          printf '#define DROPBEAR_SVR_PASSWORD_AUTH 0\n' > localoptions.h
           ./configure --host=arm-linux-gnueabi \
             --disable-zlib --disable-syslog --disable-lastlog \
             --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx \
