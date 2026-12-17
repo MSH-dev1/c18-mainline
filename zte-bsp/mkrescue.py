@@ -153,6 +153,10 @@ def main():
     ap.add_argument("--list", required=True)
     ap.add_argument("--busybox", required=True)
     ap.add_argument("--init", required=True)
+    ap.add_argument("--dropbear", help="static dropbear binary (optional)")
+    ap.add_argument("--dropbearkey", help="static dropbearkey binary (optional)")
+    ap.add_argument("--authorized-keys", dest="authorized_keys",
+                    help="SSH authorized_keys file (optional)")
     ap.add_argument("--cmdline", default="console=ttyS1,115200n8 loglevel=7 printk.time=1")
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-avb", action="store_true")
@@ -161,13 +165,38 @@ def main():
     here = os.path.dirname(os.path.abspath(a.list))
     tmp = tempfile.mkdtemp(prefix="c18rescue-")
     local = os.path.join(tmp, "initramfs.local")
+
+    def hostpath(p):
+        return os.path.abspath(p).replace("\\", "/")
+
+    subs = {
+        "@BUSYBOX@": hostpath(a.busybox),
+        "@INIT@": hostpath(a.init),
+        "@HERE@": here.replace("\\", "/"),
+        "@DROPBEAR@": hostpath(a.dropbear) if a.dropbear else None,
+        "@DROPBEARKEY@": hostpath(a.dropbearkey) if a.dropbearkey else None,
+        "@AUTHKEYS@": hostpath(a.authorized_keys) if a.authorized_keys else None,
+    }
+    out_lines = []
     with open(a.list) as f:
-        text = f.read()
-    text = (text.replace("@BUSYBOX@", os.path.abspath(a.busybox).replace("\\", "/"))
-                .replace("@INIT@", os.path.abspath(a.init).replace("\\", "/"))
-                .replace("@HERE@", here.replace("\\", "/")))
+        for raw in f:
+            line = raw.rstrip("\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                out_lines.append(line)
+                continue
+            drop = False
+            for key, val in subs.items():
+                if key in line:
+                    if val is None:
+                        drop = True
+                        break
+                    line = line.replace(key, val)
+            if drop:
+                print("initramfs: skipping line (missing input):", raw.strip())
+                continue
+            out_lines.append(line)
     with open(local, "w", newline="\n") as f:
-        f.write(text)
+        f.write("\n".join(out_lines) + "\n")
 
     cpio = os.path.join(tmp, "initramfs.cpio.gz")
     n = build_cpio(local, cpio)

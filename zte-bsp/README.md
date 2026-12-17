@@ -22,8 +22,9 @@ built kernel release is `4.14.336…`. See `../C18_ZTE_KERNEL_BUILD.md`.
 | `c18-zte.config` | full kernel config = stock C18 config + the deltas in `c18-zte.fragment` |
 | `c18-zte.fragment` | the deltas, documented |
 | `stock-c18-boot_a.dtb0` | the **stock C18 base DTB**, used byte-identical except for `/chosen/bootargs` |
-| `rescue/init.sh` | C18 rescue `/init` (USB serial + RNDIS + dmesg + markers + heartbeat) |
-| `rescue/initramfs.list` | initramfs contents |
+| `rescue/init.sh` | C18 rescue `/init` (USB serial + RNDIS + Dropbear SSH + dmesg + markers + heartbeat) |
+| `rescue/initramfs.list` | initramfs contents (placeholder-driven; dropbear/ssh optional) |
+| `rescue/etc/*` | static `/etc` (passwd/group/shadow/profile) for the rescue shell |
 | `mkrescue.py` | packs the rescue boot image (header v2 + LK dt_table + AVB footer), no external tools |
 | `inspect_bootimg.py` | verifies size/header/dtb/avb/sha256 of a built image |
 | `avbtool.py` | unsigned AVB hash footer (copied from the project's tools) |

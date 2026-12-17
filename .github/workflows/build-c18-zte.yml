@@ -14,6 +14,10 @@ on:
         description: "Pinned ZTE kernel commit"
         required: true
         default: "67223c83c48802daa3e3f39770b69b0bc1d98cf6"
+      ssh_authorized_key:
+        description: "SSH public key for the rescue root shell (optional; if empty a keypair is generated and the private key uploaded)"
+        required: false
+        default: ""
   push:
     branches: [ experimental/zte-bsp-c18 ]
     paths:
@@ -88,7 +92,8 @@ jobs:
                    USB_CONFIGFS_RNDIS USB_CONFIGFS_ACM USB_MUSB_SPRD \
                    PSTORE_RAM IKCONFIG_PROC TOUCHSCREEN_ADAPTIVE \
                    TOUCHSCREEN_ADAPTIVE_VENDOR_FOCALTECH \
-                   POWER_VENDOR_COMMON VENDOR_POWER_VOTER CHGING_WITH_VOTER \
+                   POWER_VENDOR_COMMON VENDOR_COMMON_COMPILE VENDOR_POWER_VOTER \
+                   CHGING_WITH_VOTER \
                    VENDOR_ZTE_MISC VENDOR_CONFIG_COMMON_HELPER \
                    VENDOR_CHARGER_POLICY_SERVICE; do
             if grep -q "^CONFIG_$s=y" out/.config; then echo "  ok   CONFIG_$s"; else echo "  MISS CONFIG_$s"; miss=1; fi
@@ -108,7 +113,7 @@ jobs:
 
       - name: Build Image + zImage + modules
         run: |
-          set -eux
+          set -euxo pipefail
           export ARCH=arm SUBARCH=arm
           export PATH="$HOME/clang/bin:$PATH"
           export KBUILD_BUILD_USER=c18 KBUILD_BUILD_HOST=github-actions
@@ -116,11 +121,13 @@ jobs:
           MAKE_ARGS=(O=out ARCH=arm CC=clang CLANG_TRIPLE=arm-linux-gnueabi- \
                      CROSS_COMPILE=arm-linux-gnueabi- AR=llvm-ar NM=llvm-nm \
                      OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip LD=ld.lld)
-          make "${MAKE_ARGS[@]}" -j"$(nproc)" Image zImage modules
+          make "${MAKE_ARGS[@]}" -j"$(nproc)" Image zImage modules 2>&1 | tee out/build.log
           echo "==== release / vermagic ===="
           cat out/include/generated/utsrelease.h
+          cat out/include/config/kernel.release
           cat out/include/generated/compile.h
           grep -w module_layout out/Module.symvers | head -1 || echo "(no Module.symvers module_layout)"
+          ls -lh out/vmlinux out/arch/arm/boot/Image out/arch/arm/boot/zImage
 
       - name: Stage kernel artifacts
         run: |
@@ -128,15 +135,76 @@ jobs:
           mkdir -p artifacts
           cp kernel/out/arch/arm/boot/Image artifacts/Image
           cp kernel/out/arch/arm/boot/zImage artifacts/zImage
+          cp kernel/out/vmlinux artifacts/vmlinux
           cp kernel/out/.config artifacts/kernel.config
+          cp kernel/out/include/config/kernel.release artifacts/kernel.release
           cp kernel/out/include/generated/utsrelease.h artifacts/utsrelease.h
           cp kernel/out/include/generated/compile.h artifacts/compile.h
           cp kernel/out/Module.symvers artifacts/Module.symvers
+          cp kernel/out/build.log artifacts/build.log
           cp kernel/out/arch/arm/boot/dts/sp7731e.dtb artifacts/sp7731e.dtb 2>/dev/null || true
+          ( cd kernel/out && find . -name '*.ko' | sed 's#^\./##' | sort ) > artifacts/modules.list
           : > artifacts/vermagic.txt
           find kernel/out -name '*.ko' | while read -r m; do modinfo -F vermagic "$m"; done | sort -u >> artifacts/vermagic.txt || true
           echo "--- vermagic ---"; cat artifacts/vermagic.txt
+          echo "--- modules ---"; cat artifacts/modules.list
           ls -lh artifacts
+
+      - name: Upload kernel artifacts (early)
+        uses: actions/upload-artifact@v4
+        with:
+          name: c18-zte-kernel-${{ github.run_id }}
+          path: |
+            artifacts/Image
+            artifacts/zImage
+            artifacts/vmlinux
+            artifacts/kernel.config
+            artifacts/kernel.release
+            artifacts/Module.symvers
+            artifacts/build.log
+            artifacts/modules.list
+            artifacts/vermagic.txt
+            artifacts/utsrelease.h
+          retention-days: 30
+
+      - name: SSH authorized_keys for rescue
+        run: |
+          set -eux
+          mkdir -p artifacts
+          key="${{ github.event.inputs.ssh_authorized_key }}"
+          if [ -n "$key" ]; then
+            printf '%s\n' "$key" > artifacts/authorized_keys
+            echo "using the authorized key provided to the workflow (private key stays with the operator)"
+          else
+            : > artifacts/authorized_keys
+            echo "::warning::no ssh_authorized_key input; the rescue image will not start SSH. USB serial and telnetd remain available. Re-run with workflow_dispatch and your public key to enable SSH."
+          fi
+          chmod 644 artifacts/authorized_keys
+          wc -l artifacts/authorized_keys
+          # Deliberately no private key is ever generated or stored in artifacts.
+          # The host key is generated on the device at boot (dropbearkey), never here.
+
+      - name: Cross-build static dropbear (SSH)
+        run: |
+          set -euxo pipefail
+          curl -fsSL --retry 5 -o /tmp/dropbear.tar.gz \
+            "https://github.com/mkj/dropbear/archive/refs/tags/DROPBEAR_2022.83.tar.gz"
+          tar -xzf /tmp/dropbear.tar.gz -C /tmp
+          cd /tmp/dropbear-DROPBEAR_2022.83
+          ./configure --host=arm-linux-gnueabi \
+            --disable-zlib --disable-syslog --disable-lastlog \
+            --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx \
+            --disable-loginfunc --disable-pututline --disable-pututxline \
+            --enable-static \
+            CFLAGS="-Os" LDFLAGS="-static"
+          make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          cp dropbear "$GITHUB_WORKSPACE/artifacts/dropbear"
+          cp dropbearkey "$GITHUB_WORKSPACE/artifacts/dropbearkey"
+          file "$GITHUB_WORKSPACE/artifacts/dropbear"
+          arm-linux-gnueabi-readelf -l "$GITHUB_WORKSPACE/artifacts/dropbear" | grep -i interp && \
+            { echo "ERROR: dropbear is dynamically linked (PT_INTERP present)"; exit 1; } || \
+            echo "ok: no PT_INTERP (static)"
 
       - name: Build rescue initramfs + boot image
         run: |
@@ -150,6 +218,9 @@ jobs:
             --list zte-bsp/rescue/initramfs.list \
             --busybox /tmp/bb/bin/busybox \
             --init zte-bsp/rescue/init.sh \
+            --dropbear artifacts/dropbear \
+            --dropbearkey artifacts/dropbearkey \
+            --authorized-keys artifacts/authorized_keys \
             --out artifacts/c18-zte-rescue.img
           cp zte-bsp/stock-c18-boot_a.dtb0 artifacts/stock-c18-boot_a.dtb0
 
@@ -157,7 +228,17 @@ jobs:
         run: |
           set -eux
           python3 zte-bsp/inspect_bootimg.py artifacts/c18-zte-rescue.img | tee artifacts/image-info.txt
-          ( cd artifacts && sha256sum Image zImage c18-zte-rescue.img kernel.config Module.symvers > SHA256SUMS.txt && cat SHA256SUMS.txt )
+          echo "=== arch / version / LPAE / KSU confirmation ===" | tee artifacts/checks.txt
+          file artifacts/Image | tee -a artifacts/checks.txt
+          grep -E '^CONFIG_CPU_V7=|^CONFIG_ARM_LPAE|^CONFIG_HIGHMEM=|^CONFIG_ARCH_SPRD=' artifacts/kernel.config | tee -a artifacts/checks.txt
+          ( grep -q '^CONFIG_ARM_LPAE=y' artifacts/kernel.config && echo "ERROR: LPAE enabled" || echo "ok: LPAE not enabled" ) | tee -a artifacts/checks.txt
+          ( grep -qE '^CONFIG_KSU=(y|m)' artifacts/kernel.config && echo "ERROR: KSU enabled" || echo "ok: KSU disabled/absent" ) | tee -a artifacts/checks.txt
+          echo "kernel.release: $(cat artifacts/kernel.release)" | tee -a artifacts/checks.txt
+          echo "utsrelease   : $(cat artifacts/utsrelease.h)" | tee -a artifacts/checks.txt
+          ( cd artifacts && sha256sum Image zImage vmlinux c18-zte-rescue.img kernel.config \
+              Module.symvers kernel.release build.log modules.list \
+              dropbear dropbearkey authorized_keys stock-c18-boot_a.dtb0 \
+              > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

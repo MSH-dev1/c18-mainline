@@ -101,6 +101,20 @@ fi
                 touch /tmp/udhcpd.leases
                 udhcpd /tmp/udhcpd.conf 2>/dev/null || true
                 telnetd -l /bin/sh -p 23 2>/dev/null && echo "C18RESCUE: telnetd on 10.55.0.1:23"
+                # SSH (dropbear) - key-only, no passwords. Backup channel to USB serial.
+                if [ -x /bin/dropbear ]; then
+                    mkdir -p /etc/dropbear
+                    [ -f /etc/dropbear/dropbear_ed25519_host_key ] || \
+                        dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >/dev/null 2>&1
+                    if [ -s /root/.ssh/authorized_keys ]; then
+                        dropbear -s -E -p 22 2>/dev/null && \
+                            echo "C18RESCUE: stage=ssh dropbear (key-only) on 10.55.0.1:22"
+                    else
+                        echo "C18RESCUE: WARN no authorized_keys, SSH not started"
+                    fi
+                else
+                    echo "C18RESCUE: WARN dropbear not present, SSH unavailable"
+                fi
                 i=999; break 2
             fi
         done
