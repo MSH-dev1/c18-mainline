@@ -1,0 +1,142 @@
+name: build-c18-zte-bsp
+
+# Build a source-based kernel + rescue boot image for the DEXP C18 from the
+# ZTE Blade L9 (P731F21) SC7731E BSP tree (same sp7731e_1h10 / Pike2 family).
+#
+# No flashing: this only produces artifacts. The C18 hardware description is
+# the stock C18 DTB (embedded unchanged except /chosen/bootargs); the ZTE tree
+# supplies the code and does not overwrite C18 board parameters.
+
+on:
+  workflow_dispatch:
+    inputs:
+      zte_sha:
+        description: "Pinned ZTE kernel commit"
+        required: true
+        default: "67223c83c48802daa3e3f39770b69b0bc1d98cf6"
+  push:
+    branches: [ experimental/zte-bsp-c18 ]
+    paths:
+      - "zte-bsp/**"
+      - ".github/workflows/build-c18-zte.yml"
+
+jobs:
+  kernel:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+
+    steps:
+      - name: Checkout project branch
+        uses: actions/checkout@v4
+
+      - name: Host deps + ARM cross binutils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential cpio curl flex kmod \
+            gcc-arm-linux-gnueabi g++-arm-linux-gnueabi binutils-arm-linux-gnueabi \
+            libelf-dev libssl-dev python3 python-is-python3 xz-utils zip
+
+      - name: AOSP Android 11 clang (r383902b)
+        run: |
+          set -eux
+          mkdir -p "$HOME/clang"
+          curl -sSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r383902b.tar.gz" | tar -xz -C "$HOME/clang"
+          "$HOME/clang/bin/clang" --version | head -1
+
+      - name: Fetch pinned ZTE kernel tree
+        env:
+          ZTE_SHA: ${{ github.event.inputs.zte_sha || '67223c83c48802daa3e3f39770b69b0bc1d98cf6' }}
+        run: |
+          set -eux
+          mkdir -p kernel && cd kernel
+          git init -q
+          git remote add origin https://github.com/plushie-neko/android_kernel_zte_P731F21.git
+          git fetch -q --depth 1 origin "$ZTE_SHA"
+          git checkout -q FETCH_HEAD
+          echo "$ZTE_SHA" | tee ../zte-bsp/COMMIT.txt
+          git rev-parse HEAD
+          grep -E "^(VERSION|PATCHLEVEL|SUBLEVEL|EXTRAVERSION)" Makefile
+          make kernelversion
+
+      - name: Configure for DEXP C18
+        run: |
+          set -eux
+          export ARCH=arm SUBARCH=arm
+          export PATH="$HOME/clang/bin:$PATH"
+          cd kernel
+          cp ../zte-bsp/c18-zte.config .config
+          make olddefconfig
+          echo "==== verifying C18 subsystems survived olddefconfig ===="
+          miss=0
+          for s in ARCH_SPRD ARM_LPAE SPRD_WATCHDOG SPRD_SIPC SPRD_SIPC_SWCNBLK \
+                   WCN_SIPC MMC_SPRD_SDHCR10 DRM_SPRD DRM_SPRD_GSP SERIAL_SPRD \
+                   SERIAL_SPRD_CONSOLE VT VT_CONSOLE DEVTMPFS USB_GADGET \
+                   USB_CONFIGFS USB_CONFIGFS_SERIAL USB_CONFIGFS_RNDIS \
+                   USB_MUSB_SPRD PSTORE_RAM IKCONFIG_PROC; do
+            if grep -q "^CONFIG_$s=y" .config; then echo "  ok   CONFIG_$s"; else echo "  MISS CONFIG_$s"; miss=1; fi
+          done
+          for s in MODULES MODVERSIONS LOCALVERSION ARCH_SPRD SPRD_SC7731E_CLK PINCTRL_SPRD_PIKE2; do
+            grep -E "^CONFIG_$s[= ]" .config | sed 's/^/  /' || true
+          done
+          cp .config ../zte-bsp/out.config
+          test "$miss" = "0"
+
+      - name: Build Image + zImage + modules
+        run: |
+          set -eux
+          export ARCH=arm SUBARCH=arm
+          export PATH="$HOME/clang/bin:$PATH"
+          export KBUILD_BUILD_USER=c18 KBUILD_BUILD_HOST=github-actions
+          cd kernel
+          MAKE_ARGS=(O=out ARCH=arm CC=clang CLANG_TRIPLE=arm-linux-gnueabi- \
+                     CROSS_COMPILE=arm-linux-gnueabi- AR=llvm-ar NM=llvm-nm \
+                     OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip LD=ld.lld)
+          make "${MAKE_ARGS[@]}" -j"$(nproc)" Image zImage modules
+          echo "==== release / vermagic ===="
+          cat out/include/generated/utsrelease.h
+          cat out/include/generated/compile.h
+          grep -w module_layout out/Module.symvers | head -1 || echo "(no Module.symvers module_layout)"
+
+      - name: Stage kernel artifacts
+        run: |
+          set -eux
+          mkdir -p artifacts
+          cp kernel/out/arch/arm/boot/Image artifacts/Image
+          cp kernel/out/arch/arm/boot/zImage artifacts/zImage
+          cp kernel/out/.config artifacts/kernel.config
+          cp kernel/out/include/generated/utsrelease.h artifacts/utsrelease.h
+          cp kernel/out/include/generated/compile.h artifacts/compile.h
+          cp kernel/out/Module.symvers artifacts/Module.symvers
+          cp kernel/out/arch/arm/boot/dts/sp7731e.dtb artifacts/sp7731e.dtb 2>/dev/null || true
+          : > artifacts/vermagic.txt
+          find kernel/out -name '*.ko' | while read -r m; do modinfo -F vermagic "$m"; done | sort -u >> artifacts/vermagic.txt || true
+          echo "--- vermagic ---"; cat artifacts/vermagic.txt
+          ls -lh artifacts
+
+      - name: Build rescue initramfs + boot image
+        run: |
+          set -eux
+          curl -sSL -o /tmp/busybox.deb "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.35.0-4+deb12u1+b1_armhf.deb"
+          echo "2F68DBEAEBEDA49F3CDE34AC421D5ADD85FB1C837FF7C4A4971945340D9D66FF  /tmp/busybox.deb" | sha256sum -c -
+          dpkg-deb -x /tmp/busybox.deb /tmp/bb
+          python3 zte-bsp/mkrescue.py \
+            --image kernel/out/arch/arm/boot/Image \
+            --dtb zte-bsp/stock-c18-boot_a.dtb0 \
+            --list zte-bsp/rescue/initramfs.list \
+            --busybox /tmp/bb/bin/busybox \
+            --init zte-bsp/rescue/init.sh \
+            --out artifacts/c18-zte-rescue.img
+          cp zte-bsp/stock-c18-boot_a.dtb0 artifacts/stock-c18-boot_a.dtb0
+
+      - name: Manifest (size / header / dtb / avb / sha256)
+        run: |
+          set -eux
+          python3 zte-bsp/inspect_bootimg.py artifacts/c18-zte-rescue.img | tee artifacts/image-info.txt
+          ( cd artifacts && sha256sum Image zImage c18-zte-rescue.img kernel.config Module.symvers > SHA256SUMS.txt && cat SHA256SUMS.txt )
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: c18-zte-bsp-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 30

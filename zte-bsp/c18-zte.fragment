@@ -1,0 +1,44 @@
+# C18-on-ZTE-BSP config deltas
+#
+# The build starts from zte-bsp/c18-zte.config, which is the real DEXP C18
+# kernel config (backup/stock/kernel_config_4.14.193.txt) with only the changes
+# below. This file documents them and can also be merged with
+# scripts/kconfig/merge_config.sh if a fully-generated .config is preferred.
+#
+# Rationale for each change is next to it. Nothing here re-enables a ZTE board
+# layout: the ZTE tree supplies the *code*, the C18 config + stock C18 DTB
+# supply the *hardware description*.
+
+# --- VT / console: needed for future on-screen console and TTY based tooling.
+#     Without a framebuffer console it has no visible output, so it does not
+#     change the rescue path (USB serial is the console); FRAMEBUFFER_CONSOLE
+#     stays off to avoid touching the panel pipeline before it is proven.
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_VT_HW_CONSOLE_BINDING=y
+
+# --- devtmpfs: lets the rescue init get device nodes without static mknod.
+#     DEVTMPFS_MOUNT is left off (userspace mounts it explicitly).
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=n
+
+# --- touch: the C18 DTBO declares `compatible = "adaptive-touchscreen"` with
+#     `controller = "focaltech,FT5436"` on i2c2. The ZTE tree has that driver
+#     (drivers/input/touchscreen/adaptive-ts + vendors/ats_focaltech.c); the
+#     shipping C18 config only had GT9XX/HYNCST21680. Enable it for the touch
+#     bring-up step (not required for the rescue console).
+CONFIG_TOUCHSCREEN_ADAPTIVE=y
+CONFIG_TOUCHSCREEN_ADAPTIVE_VENDOR_FOCALTECH=y
+
+# --- USB gadget: C18 already has USB_MUSB_SPRD (DUAL_ROLE), U_SERIAL,
+#     U_ETHER, F_SERIAL, F_RNDIS and CONFIGFS_SERIAL/RNDIS. Add ACM + ECM so
+#     the rescue can offer a plain CDC-ACM console and an ECM fallback next to
+#     RNDIS.
+CONFIG_USB_F_ACM=y
+CONFIG_USB_CONFIGFS_ACM=y
+CONFIG_USB_F_ECM=y
+CONFIG_USB_CONFIGFS_ECM=y
+
+# --- misc: larger ring buffer for a full boot log; /proc/config.gz in rescue.
+CONFIG_LOG_BUF_SHIFT=19
+CONFIG_IKCONFIG_PROC=y
